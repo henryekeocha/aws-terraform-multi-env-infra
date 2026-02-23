@@ -1,0 +1,52 @@
+name: Terraform CI
+
+on:
+    pull_request:
+    push:
+        branches: ["main"]
+
+jobs:
+    terraform-quality:
+        runs-on: ubuntu-latest
+
+        strategy:
+            fail-fast: false
+            matrix:
+                dir:
+                    - global/backend-bootstrap
+                    - envs/dev
+                    - envs/prod
+                    - modules/vpc
+
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v4
+
+            - name: Setup Terraform
+              uses: hashicorp/setup-terraform@v3
+              with:
+                  terraform_version: "1.6.6"
+
+            - name: Setup TFLint
+              uses: terraform-linters/setup-tflint@v4
+              with:
+                  tflint_version: "0.51.1"
+
+            # 1) Formatting check (repo-wide, but we can run once per job safely)
+            - name: Terraform fmt (check)
+              run: terraform fmt -check -recursive
+
+            # 2) Validate (per directory)
+            # We init with -backend=false so CI never needs your real S3 bucket/DynamoDB table.
+            - name: Terraform init (no backend)
+              run: terraform -chdir=${{ matrix.dir }} init -backend=false -input=false -no-color
+
+            - name: Terraform validate
+              run: terraform -chdir=${{ matrix.dir }} validate -no-color
+
+            # 3) TFLint (per directory)
+            - name: TFLint init
+              run: tflint --init
+
+            - name: TFLint
+              run: tflint -f compact ${{ matrix.dir }}
